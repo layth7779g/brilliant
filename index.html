@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<title>مدرّب البريلينت</title>
+<title>مدرّب البريلينت - v2</title>
 <style>
 :root{
   color-scheme:light;
@@ -166,7 +166,7 @@ button.ctl[data-p]{flex:1;font-size:.8rem;padding:8px 6px}
       </svg>
       <div>
         <h1>مدرّب البريلينت</h1>
-        <span>تدرّب على التضحيات القوية</span>
+        <span>تدرّب على التضحيات القوية • الإصدار 2</span>
       </div>
     </div>
     <div class="row" style="flex:0 0 auto;gap:5px">
@@ -241,8 +241,8 @@ function gen(caps){const out=[],me=turn;
  for(let s=0;s<120;s++){if(s&0x88){s+=7;continue}const x=b[s]*me;if(x<=0)continue;
   if(x===1){const d=-16*me,r=s>>4,last=r===(me>0?1:6),add=(t,fl)=>{if(last)for(const q of[5,4,3,2])out.push(s|t<<7|q<<14);else out.push(s|t<<7|fl<<17)};
    if((!caps||last)&&!b[s+d]){add(s+d,0);if(r===(me>0?6:1)&&!b[s+2*d])add(s+2*d,4)}
-   for(const t of[s+d-1,s+d+1]){if(t&0x88)continue;if(b[t]*me<0)add(t,0);else if(t===ep)add(t,1)}}
-  else{const jump=x===2||x===6;for(const d of x===2?N:x===3?D:x===4?O:K)for(let t=s+d;!(t&0x88);t+=d){if(b[t]*me>0)break;if(!caps||b[t])out.push(s|t<<7);if(b[t]||jump)break}
+   for(const t of[s+d-1,s+d+1]){if(t&0x88)continue;const p=b[t];if(Math.abs(p)===6)continue;if(p*me<0)add(t,0);else if(t===ep)add(t,1)}}
+  else{const jump=x===2||x===6;for(const d of x===2?N:x===3?D:x===4?O:K)for(let t=s+d;!(t&0x88);t+=d){const p=b[t];if(p*me>0)break;if(Math.abs(p)===6)break;if(!caps||p)out.push(s|t<<7);if(p||jump)break}
    if(x===6&&!caps&&s===(me>0?116:4)&&!attacked(s,-me)){
     if(cr&(me>0?1:4)&&!b[s+1]&&!b[s+2]&&b[s+3]===4*me&&!attacked(s+1,-me))out.push(s|(s+2)<<7|2<<17);
     if(cr&(me>0?2:8)&&!b[s-1]&&!b[s-2]&&!b[s-3]&&b[s-4]===4*me&&!attacked(s-1,-me))out.push(s|(s-2)<<7|2<<17)}}}
@@ -264,9 +264,10 @@ function evaluate(){let s=0,mat=0;const ks=[];
  for(let i=0;i<120;i++){if(i&0x88){i+=7;continue}const p=b[i];if(!p)continue;
   const c=p>0?1:-1,a=p*c,r=c>0?i>>4:7-(i>>4),f=i&7,cd=Math.abs(3.5-(i>>4))+Math.abs(3.5-f);
   if(a===6){ks.push([c,r,f,cd]);continue}
+  mat+=V[a];
   let v=V[a];
   if(a===1)v+=(6-r)*(6-r)*2+(f===3||f===4?(6-r)*8:0);
-  else{mat+=v;v+=a===2?20-8*cd-(r===7?15:0):a===3?14-4*cd-(r===7?15:0):a===4?(r===1?20:0)+(f===3||f===4?8:0):6-2*cd}
+  else v+=a===2?20-8*cd-(r===7?15:0):a===3?14-4*cd-(r===7?15:0):a===4?(r===1?20:0)+(f===3||f===4?8:0):6-2*cd;
   s+=c*v}
  for(const[c,r,f,cd]of ks)s+=c*(mat<2600?30-10*cd:r===7?(f<3||f>5?35:0):-25*(7-r));
  return s*turn}
@@ -284,51 +285,80 @@ function search(d,al,be,ply){
  if(!any&&(chk||!quiet))return chk?-1e5+ply:0;
  return al}
 function best(list,d,floor){let top=floor,pick=0;for(const m of list){make(m);const s=-search(d-1,-1e6,-top,1);undo();if(s>top){top=s;pick=m}}return[top,pick]}
-function see(t){let x=0,low=1e9;for(const m of legal(true))if((m>>7&127)===t){const v=V[Math.abs(b[m&127])]||1e4;if(v<low){low=v;x=m}}
- if(!x)return 0;const g=V[Math.abs(b[t])];make(x);const r=Math.max(0,g-see(t));undo();return r}
-function isSac(m){
- const f=m&127,t=m>>7&127;
- const got=b[t]?V[Math.abs(b[t])]:0;
- make(m);
- let worst=0;
- const targets=new Set(legal(true).map(x=>x>>7&127).filter(sq=>{
-  const a=Math.abs(b[sq]);return a>=1&&a<6;
- }));
- for(const sq of targets)worst=Math.max(worst,see(sq));
+function see(t){
+ if(Math.abs(b[t])===6)return 0;
+ let x=0,low=1e9;
+ for(const m of legal(true))if((m>>7&127)===t){const v=V[Math.abs(b[m&127])]||1e4;if(v<low){low=v;x=m}}
+ if(!x)return 0;
+ const g=V[Math.abs(b[t])];
+ make(x);
+ const r=Math.max(0,g-see(t));
  undo();
- return worst-got>=150;
+ return r;
+}
+function sacLoss(m){
+ const f=m&127,t=m>>7&127,q=m>>14&7,fl=m>>17;
+ if(fl===2)return 0;
+ const movedType=Math.abs(b[f]);
+ if(movedType===6)return 0;
+ const capturedVal=fl===1?100:(b[t]?V[Math.abs(b[t])]:0);
+ const movedVal=q?V[q]:V[movedType];
+ if(movedVal-capturedVal<100)return 0;
+ make(m);
+ const profit=see(t);
+ undo();
+ const loss=profit-capturedVal;
+ return loss>=100?loss:0;
 }
 const front=(l,m)=>{if(m){const i=l.indexOf(m);if(i>=0){l.splice(i,1);l.unshift(m)}}};
 function run({fen:F,type,time}){
  load(F);
  const all=order(legal().sort(()=>Math.random()-.5),0);
  if(!all.length)return 0;
- const sacs=type==='brilliant'?all.filter(isSac):[];
- if(type==='brilliant'&&!sacs.length)return 0;
- const calm=all.filter(m=>!sacs.includes(m));
- let result=type==='move'?all[0]:0;
- stopAt=Date.now()+time;
+ if(type==='move'){
+  let result=all[0];
+  stopAt=Date.now()+time;
+  try{
+   for(let d=1;d<=7;d++){
+    const [s,m]=best(all,d,-1e6);
+    if(m)result=m;
+    front(all,result);
+   }
+  }catch(e){if(e!==0)throw e}
+  return result;
+ }
+ const sacInfo=new Map();
+ for(const m of all){const l=sacLoss(m);if(l>0)sacInfo.set(m,l)}
+ if(!sacInfo.size)return 0;
+ const sacs=[...sacInfo.keys()];
+ const calm=all.filter(m=>!sacInfo.has(m));
+ const t0=Date.now();
+ let bn=-1e6;
+ if(calm.length){
+  stopAt=t0+time*0.4;
+  try{
+   for(let d=1;d<=6;d++){
+    const [s,m]=best(calm,d,-1e6);
+    if(s>bn)bn=s;
+    if(m)front(calm,m);
+   }
+  }catch(e){if(e!==0)throw e}
+ }
+ stopAt=t0+time;
+ const need=Math.max(150,bn-40)-1;
+ let bs=-1e6,pick=0;
  try{
   for(let d=1;d<=7;d++){
-   if(type==='move'){
-    result=best(all,d,-1e6)[1];front(all,result);
-   }else{
-    let bn=-1e6;
-    if(calm.length){
-     const [sbn,cm]=best(calm,d,-1e6);bn=sbn;front(calm,cm);
-    }
-    const floor=Math.max(150,Math.min(bn-50,300))-1;
-    const [bs,pick]=best(sacs,d,floor);
-    if(pick){
-     result=pick;
-     front(sacs,pick);
-    }else{
-     result=0;
-    }
-   }
+   const [s,m]=best(sacs,d,need);
+   if(m){bs=s;pick=m;front(sacs,m)}
   }
  }catch(e){if(e!==0)throw e}
- return result;
+ if(!pick)return 0;
+ if(bs<150&&bs<50000)return 0;
+ if(bn>=450&&bs<50000)return 0;
+ const loss=sacInfo.get(pick)||0;
+ if(loss<200&&bs<50000)return 0;
+ return pick;
 }
 return{
  load,fen,placement,legal,make,undo,inCheck,run,name,
@@ -337,7 +367,6 @@ return{
 };
 }
 
-/* ==== Pieces (correct mapping: 1 pawn, 2 knight, 3 bishop, 4 rook, 5 queen, 6 king) ==== */
 const PC = {
   1:`<svg viewBox="0 0 45 45"><path d="M22.5 9a4 4 0 0 0-4 4c0 1.5.5 2.5 1 3.5-1.5 1-2.5 2.5-2.5 4.5 0 3 1.5 5 3 6.5-1.5 1.5-4 3-4 6h13c0-3-2.5-4.5-4-6 1.5-1.5 3-3.5 3-6.5 0-2-1-3.5-2.5-4.5.5-1 1-2 1-3.5a4 4 0 0 0-4-4z" fill="#fff" stroke="#000" stroke-width="1.6" stroke-linejoin="round"/><path d="M13 35h19v4H13z" fill="#fff" stroke="#000" stroke-width="1.6"/></svg>`,
   2:`<svg viewBox="0 0 45 45"><path d="M22 10c10.5 1 16.5 8 16 29H15c0-9 10-6.5 8-21" fill="#fff" stroke="#000" stroke-width="1.6" stroke-linejoin="round"/><path d="M24 18c.38 2.91-5.55 7.37-8 9-3 2-2.82 4.34-5 4-1.042-.94 1.41-3.04 0-3-1 0 .19 1.23-1 2-1 0-4.003 1-4-4 0-2 6-12 6-12s1.89-1.9 2-3.5c-.73-.994-.5-2-.5-3 1-1 3 2.5 3 2.5h2s.78-1.992 2.5-3c1 0 1 3 1 3" fill="#fff" stroke="#000" stroke-width="1.6" stroke-linejoin="round"/><circle cx="9.5" cy="25.5" r="1" fill="#000"/><circle cx="15" cy="15.5" r="1" fill="#000"/></svg>`,
@@ -354,7 +383,6 @@ const PC = {
 };
 const pc = p => PC[p] || '';
 
-/* ==== Game State ==== */
 const START='rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 const G=makeEngine(), local=makeEngine();
 const $=id=>document.getElementById(id);
@@ -363,7 +391,6 @@ let sel=null, hint=0, sol=0, busy=false, over=false, token=0, keys=[], sanLog=[]
 let saved='', seen='', W=null, pending=null, soundOn=true, level=1;
 const LEVELS=[{name:'⚡ خفيف',time:350,depth:2},{name:'⚡ متوسط',time:800,depth:4},{name:'🔥 قوي',time:2000,depth:6}];
 
-/* ==== Sound ==== */
 let audioCtx=null;
 function beep(freq,dur,type='sine',vol=.08,delay=0){
  if(!soundOn)return;
@@ -388,7 +415,6 @@ function sfx(kind){
  else if(kind==='lose'){beep(392,.15,'sawtooth',.05);beep(294,.22,'sawtooth',.05,.15)}
 }
 
-/* ==== Worker ==== */
 function spawn(){
  try{
   const w=new Worker(URL.createObjectURL(new Blob([
@@ -410,7 +436,6 @@ function ask(job){
 }
 W=spawn();
 
-/* ==== UI helpers ==== */
 function say(t,cls='',isHtml=false){
  const box=$('msg'),tx=$('msg-text');
  box.className=cls;

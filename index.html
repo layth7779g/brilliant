@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="theme-color" content="#19b592">
-<title>مدرّب البريلينت - v3</title>
+<title>مدرّب البريلينت - v5</title>
 <style>
 :root{color-scheme:light;--bg:#eef1f6;--bg2:#e2e7f0;--fg:#1f2328;--muted:#656d76;--card:#fff;--card2:#f6f8fa;--border:#d0d7de;--accent:#19b592;--accent2:#0e8f73;--blue:#1e90ff;--sq-light:#eeeed2;--sq-dark:#769656;--sq-last:#f6f669;--sq-sel:#f6f669;--sq-chk:#ef4444;--frame:#3a3733;--shadow:0 8px 24px rgba(15,23,42,.10);box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 @media(prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#141311;--bg2:#1d1c19;--fg:#f0f2f5;--muted:#9aa4b2;--card:#252320;--card2:#2f2d29;--border:#3b3833;--sq-light:#eeeed2;--sq-dark:#769656;--sq-last:#f6f669;--sq-sel:#f6f669;--sq-chk:#ef4444;--frame:#11100e;--shadow:0 10px 28px rgba(0,0,0,.45)}}
@@ -78,7 +78,7 @@ button.ctl[data-p]{flex:1;font-size:.8rem;padding:8px 6px}
   <header>
     <div class="brand">
       <svg class="logo" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="48" fill="#19b592"/><text x="50" y="65" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="50" fill="#fff">!!</text></svg>
-      <div><h1>مدرّب البريلينت</h1><span>تدرّب على التضحيات القوية • الإصدار 3</span></div>
+      <div><h1>مدرّب البريلينت</h1><span>تدرّب على التضحيات القوية • الإصدار 5</span></div>
     </div>
     <div class="row" style="flex:0 0 auto;gap:5px">
       <button id="sound" class="icon-btn" title="الصوت">🔊</button>
@@ -162,35 +162,25 @@ function search(d,al,be,ply){
  if(!any&&(chk||!quiet))return chk?-1e5+ply:0;
  return al}
 function best(list,d,floor){let top=floor,pick=0;for(const m of list){make(m);const s=-search(d-1,-1e6,-top,1);undo();if(s>top){top=s;pick=m}}return[top,pick]}
-
-/* ===== Win Probability (from open-brilly-finder / chess.com style) ===== */
-const winProb = cp => 100 / (1 + Math.exp(-0.00368208 * cp));
-
-/* ===== Sacrifice detection: moved non-pawn piece left en prise to cheaper enemy piece ===== */
 function isSacrifice(m){
  const f=m&127,t=m>>7&127,q=m>>14&7,fl=m>>17;
- if(fl===2)return false; // castling not a sacrifice
+ if(fl===2)return false;
  const movedType=Math.abs(b[f]);
- if(movedType===6||movedType===1)return false; // king or pawn (except maybe en passant but we ignore)
+ if(movedType===6||movedType===1)return false;
  const movedValue=q?V[q]:V[movedType];
- if(movedValue<300)return false; // must be at least a minor piece
+ if(movedValue<300)return false;
  make(m);
- // Check if opponent has a legal capture on destination with a cheaper piece
- let canCaptureCheaper=false;
+ let can=false;
  for(const om of legal(true)){
   if((om>>7&127)===t){
-   const attackerType=Math.abs(b[om&127]);
-   const attackerVal=V[attackerType]||0;
-   if(attackerVal<movedValue){canCaptureCheaper=true;break}
+   const av=V[Math.abs(b[om&127])]||0;
+   if(av<movedValue){can=true;break}
   }
  }
  undo();
- return canCaptureCheaper;
+ return can;
 }
-
-const front=(l,m)=>{if(m){const i=l.indexOf(m);if(i>=0){l.splice(i,1);l.unshift(m)}}};
-
-function run({fen:F,type,time}){
+async function run({fen:F,type,time}){
  load(F);
  const all=order(legal().sort(()=>Math.random()-.5),0);
  if(!all.length)return 0;
@@ -199,47 +189,82 @@ function run({fen:F,type,time}){
   try{for(let d=1;d<=7;d++){const[s,m]=best(all,d,-1e6);if(m)result=m;front(all,result)}}catch(e){if(e!==0)throw e}
   return result;
  }
- // Brilliant mode
- const sacMoves=[], normalMoves=[];
- for(const m of all){if(isSacrifice(m))sacMoves.push(m);else normalMoves.push(m)}
- if(!sacMoves.length)return 0;
- const t0=Date.now();
- // 1) Evaluate position before move (for win probability)
- const evalBefore=evaluate(); // from side-to-move perspective
- const wpBefore=winProb(evalBefore);
- if(wpBefore>=90)return 0; // already completely winning -> not brilliant
- // 2) Best normal move score
- let bn=-1e6;
- if(normalMoves.length){
-  stopAt=t0+time*0.35;
-  try{for(let d=1;d<=6;d++){const[s,m]=best(normalMoves,d,-1e6);if(s>bn)bn=s;if(m)front(normalMoves,m)}}catch(e){if(e!==0)throw e}
+ const sacs=[],normals=[];
+ for(const m of all){if(isSacrifice(m))sacs.push(m);else normals.push(m)}
+ if(!sacs.length)return 0;
+ const ev=await fetchEval(F,12);
+ if(!ev)return 0;
+ const turnChar=F.split(' ')[1];
+ const moverCpBefore=turnChar==='w'?ev.cp:-ev.cp;
+ const wpBefore=winProb(moverCpBefore);
+ if(wpBefore>=90)return 0;
+ // best normal move evaluation
+ let bestNormalCp=-1e9;
+ const evMoveUci=ev.move;
+ if(evMoveUci){
+  const nm=normals.find(mm=>name(mm&127)+name(mm>>7&127)===evMoveUci);
+  if(nm){bestNormalCp=moverCpBefore}
  }
- // 3) Search sacrifices
- stopAt=t0+time;
- let bs=-1e6,pick=0;
- try{
-  for(let d=1;d<=7;d++){
-   const[s,m]=best(sacMoves,d,-1e6);
-   if(s>bs){bs=s;pick=m}
-   if(m)front(sacMoves,m);
-  }
- }catch(e){if(e!==0)throw e}
- if(!pick)return 0;
- // 4) After move: evaluate for the mover
- make(pick);
- const evalAfter = -evaluate(); // negate because turn flipped
- undo();
- const wpAfter=winProb(evalAfter);
- // 5) Conditions
- if(wpAfter<40)return 0; // bad position after sacrifice
- if(bs<150&&bs<50000)return 0; // must be winning or mate
- if(bs<bn-50)return 0; // must be close to best normal move
+ if(bestNormalCp<-1e8&&normals.length){
+  const cand=normals.slice(0,2);
+  const vals=await Promise.all(cand.map(async mm=>{
+   make(mm);const fa=fen();undo();
+   const e2=await fetchEval(fa,10);
+   if(!e2)return null;
+   const tc2=fa.split(' ')[1];
+   // mover after move is opposite of tc2
+   return tc2==='b'?e2.cp:-e2.cp;
+  }));
+  for(const v of vals)if(v!=null&&v>bestNormalCp)bestNormalCp=v;
+ }
+ if(bestNormalCp<-1e8)return 0;
+ // evaluate top sac candidates
+ const candSacs=sacs.slice(0,3);
+ const results=await Promise.all(candSacs.map(async mm=>{
+  make(mm);const fa=fen();undo();
+  const e2=await fetchEval(fa,12);
+  if(!e2)return null;
+  const tc2=fa.split(' ')[1];
+  const moverCpAfter=tc2==='b'?e2.cp:-e2.cp;
+  return {m:mm,cp:moverCpAfter};
+ }));
+ let pick=0,bestVal=-1e9;
+ for(const r of results){
+  if(!r)continue;
+  const wpAfter=winProb(r.cp);
+  if(wpAfter<40)continue;
+  if(r.cp<150&&r.cp<50000)continue;
+  if(r.cp<bestNormalCp-50)continue;
+  if(r.cp>bestVal){bestVal=r.cp;pick=r.m}
+ }
  return pick;
 }
 return{load,fen,placement,legal,make,undo,inCheck,run,name,at:s=>b[s],put:(s,p)=>{b[s]=p},turn:()=>turn,find:p=>b.indexOf(p),plies:()=>hist.length,last:()=>hist.length?hist[hist.length-1][0]:0};
 }
-
-/* ===== Pieces (same as before, unchanged) ===== */
+const SF_CACHE=new Map();
+async function fetchEval(fen,depth=12){
+ const key=fen+'|'+depth;
+ if(SF_CACHE.has(key))return SF_CACHE.get(key);
+ try{
+  const ctrl=new AbortController(),to=setTimeout(()=>ctrl.abort(),4000);
+  const r=await fetch('https://chess-api.com/v1',{
+   method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({fen,depth}),signal:ctrl.signal
+  });
+  clearTimeout(to);
+  if(!r.ok)return null;
+  const j=await r.json();
+  let cp=null;
+  if(j.mate!=null)cp=j.mate>0?100000:-100000;
+  else if(typeof j.eval==='number')cp=Math.round(j.eval*100);
+  else if(typeof j.evaluation==='number')cp=Math.round(j.evaluation*100);
+  if(cp==null)return null;
+  const res={cp,move:j.move||null};
+  SF_CACHE.set(key,res);
+  return res;
+ }catch(e){return null}
+}
+const winProb=cp=>cp==null?50:100/(1+Math.exp(-0.00368208*cp));
 const PC = {
   1:`<svg viewBox="0 0 45 45"><path d="M22.5 9a4 4 0 0 0-4 4c0 1.5.5 2.5 1 3.5-1.5 1-2.5 2.5-2.5 4.5 0 3 1.5 5 3 6.5-1.5 1.5-4 3-4 6h13c0-3-2.5-4.5-4-6 1.5-1.5 3-3.5 3-6.5 0-2-1-3.5-2.5-4.5.5-1 1-2 1-3.5a4 4 0 0 0-4-4z" fill="#fff" stroke="#000" stroke-width="1.6" stroke-linejoin="round"/><path d="M13 35h19v4H13z" fill="#fff" stroke="#000" stroke-width="1.6"/></svg>`,
   2:`<svg viewBox="0 0 45 45"><path d="M22 10c10.5 1 16.5 8 16 29H15c0-9 10-6.5 8-21" fill="#fff" stroke="#000" stroke-width="1.6" stroke-linejoin="round"/><path d="M24 18c.38 2.91-5.55 7.37-8 9-3 2-2.82 4.34-5 4-1.042-.94 1.41-3.04 0-3-1 0 .19 1.23-1 2-1 0-4.003 1-4-4 0-2 6-12 6-12s1.89-1.9 2-3.5c-.73-.994-.5-2-.5-3 1-1 3 2.5 3 2.5h2s.78-1.992 2.5-3c1 0 1 3 1 3" fill="#fff" stroke="#000" stroke-width="1.6" stroke-linejoin="round"/><circle cx="9.5" cy="25.5" r="1" fill="#000"/><circle cx="15" cy="15.5" r="1" fill="#000"/></svg>`,
@@ -265,10 +290,10 @@ const LEVELS=[{name:'⚡ خفيف',time:350},{name:'⚡ متوسط',time:800},{n
 let audioCtx=null;
 function beep(freq,dur,type='sine',vol=.08,delay=0){if(!soundOn)return;try{audioCtx=audioCtx||new(window.AudioContext||window.webkitAudioContext)();const o=audioCtx.createOscillator(),g=audioCtx.createGain();o.type=type;o.frequency.value=freq;o.connect(g);g.connect(audioCtx.destination);const t=audioCtx.currentTime+delay;g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(0.0001,t+dur);o.start(t);o.stop(t+dur+.02)}catch(e){}}
 function sfx(kind){if(!soundOn)return;if(kind==='move')beep(220,.05,'triangle',.06);else if(kind==='capture'){beep(170,.06,'square',.07);beep(120,.08,'triangle',.06,.03)}else if(kind==='check'){beep(660,.08,'sine',.07);beep(880,.1,'sine',.07,.09)}else if(kind==='brilliant'){beep(523,.09,'sine',.07);beep(659,.09,'sine',.07,.09);beep(784,.14,'sine',.07,.18)}else if(kind==='win'){beep(523,.1,'sine',.07);beep(659,.1,'sine',.07,.1);beep(784,.1,'sine',.07,.2);beep(1046,.25,'sine',.08,.3)}else if(kind==='lose'){beep(392,.15,'sawtooth',.05);beep(294,.22,'sawtooth',.05,.15)}}
-function spawn(){try{const w=new Worker(URL.createObjectURL(new Blob([makeEngine.toString()+';const E=makeEngine();onmessage=e=>postMessage(E.run(e.data))'],{type:'text/javascript'})));w.onmessage=e=>{const p=pending;pending=null;if(p)p.res(e.data)};w.onerror=e=>{e.preventDefault();const p=pending;pending=null;W=null;if(p)p.res(local.run(p.job))};return w}catch(e){return null}}
+function spawn(){try{const w=new Worker(URL.createObjectURL(new Blob([makeEngine.toString()+';const E=makeEngine();onmessage=async e=>postMessage(await E.run(e.data))'],{type:'text/javascript'})));w.onmessage=e=>{const p=pending;pending=null;if(p)p.res(e.data)};w.onerror=e=>{e.preventDefault();const p=pending;pending=null;W=null;if(p)Promise.resolve(local.run(p.job)).then(r=>p.res(r))};return w}catch(e){return null}}
 function stopWorker(){if(pending&&W){W.terminate();W=spawn()}pending=null}
 function cancel(){token++;stopWorker()}
-function ask(job){stopWorker();return new Promise(res=>{if(W){pending={res,job};W.postMessage(job)}else setTimeout(()=>res(local.run({...job,time:Math.min(job.time,900)})),250)})}
+function ask(job){stopWorker();return new Promise(res=>{if(W){pending={res,job};W.postMessage(job)}else Promise.resolve(local.run({...job,time:Math.min(job.time,900)})).then(res)})}
 W=spawn();
 function say(t,cls='',isHtml=false){const box=$('msg'),tx=$('msg-text');box.className=cls;tx.innerHTML=isHtml?t:t}
 const WAIT_MSGS=['أفكر...','شوي...','أدوّر على بريلينت...','أحلل الموقف...','لحظة...'];

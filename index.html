@@ -133,7 +133,22 @@ function brilliant(time){
   make(m);const s=-search(dd-1,-(WIN+1),-WIN,1);undo();if(s>WIN)return 0}}catch(e){if(e!==0)throw e}
  unwind(base);
  return cands[0][0]}
+let mStop=0,mNodes=0;
+function mateSearch(n,free){
+ if(++mNodes%2048===0&&Date.now()>mStop)throw 0;
+ for(const m of legal()){make(m);const chk=inCheck();
+  if(n>1&&!free&&!chk){undo();continue}
+  const reps=legal();let ok;
+  if(!reps.length)ok=chk;
+  else if(n===1)ok=false;
+  else{ok=true;for(const r of reps){make(r);const s=mateSearch(n-1,free);undo();if(!s){ok=false;break}}}
+  undo();if(ok)return m}
+ return 0}
+function mateFind(time){const base=hist.length;mStop=Date.now()+time;mNodes=0;let out=0;
+ try{for(let n=1;n<=5&&!out;n++){const m=mateSearch(n,n<=2);if(m)out=m|n<<24}}catch(e){if(e!==0)throw e}
+ unwind(base);return out}
 function run({fen:F,type,time}){load(F);
+ if(type==='mate')return mateFind(time);
  if(type==='brilliant')return brilliant(time);
  const all=order(legal().sort(()=>Math.random()-.5),0);let result=all[0]||0;stopAt=Date.now()+time;
  try{for(let d=1;d<=7;d++){result=best(all,d,-1e6)[1];front(all,result)}}catch(e){if(e!==0)throw e}
@@ -148,7 +163,7 @@ function spawn(){try{const w=new Worker(URL.createObjectURL(new Blob([makeEngine
  w.onmessage=e=>{const p=pending;pending=null;if(p)p.res(e.data)};
  w.onerror=e=>{e.preventDefault();const p=pending;pending=null;W=null;if(p)p.res(local.run(p.job))};return w}catch(e){return null}}
 function stopWorker(){if(sfBusy&&SF)SF.postMessage('stop');if(pending&&W){W.terminate();W=spawn()}pending=null}
-let mateMv=0,muted=false,AC=null;
+let mateN=1,mateMv=0,muted=false,AC=null;
 function snd(kind){if(muted)return;try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();if(AC.state==='suspended')AC.resume();
  const t0=AC.currentTime,n=(f,s,d,ty,v)=>{const o=AC.createOscillator(),g=AC.createGain();o.type=ty;o.frequency.setValueAtTime(f,t0+s);g.gain.setValueAtTime(0,t0+s);g.gain.linearRampToValueAtTime(v,t0+s+.02);g.gain.exponentialRampToValueAtTime(.001,t0+s+d);o.connect(g);g.connect(AC.destination);o.start(t0+s);o.stop(t0+s+d+.05)};
  if(kind==='brilliant')[[880,0],[1108.7,.09],[1318.5,.18],[1760,.27]].forEach(([f,s])=>{n(f,s,.5,'sine',.25);n(f*2,s,.3,'sine',.06)});
@@ -157,7 +172,7 @@ function cancel(){mateMv=0;token++;stopWorker()}
 function askOwn(job){stopWorker();return new Promise(res=>{if(W){pending={res,job};W.postMessage(job)}else setTimeout(()=>res(local.run({...job,time:Math.min(job.time,900)})),300)})}
 W=spawn();
 const winp=cp=>cp>=9e4?100:cp<=-9e4?0:50+50*(2/(1+Math.exp(-.00368208*cp))-1);
-let SF=null,sfBusy=false,sfRun=Promise.resolve(),sfReady=null;
+let sfMate=0,SF=null,sfBusy=false,sfRun=Promise.resolve(),sfReady=null;
 function sfInit(){sfReady=new Promise(res=>{try{
  const w=new Worker(URL.createObjectURL(new Blob(["importScripts('https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.js')"],{type:'text/javascript'})));
  let tm;const fail=()=>{clearTimeout(tm);res(null)};tm=setTimeout(fail,12000);w.onerror=fail;
@@ -166,13 +181,14 @@ function sfInit(){sfReady=new Promise(res=>{try{
 function sfLines(w,fen,ms){return new Promise(res=>{const L={};
  w.onmessage=e=>{const l=String(e.data);
   if(l.startsWith('info')&&l.includes(' pv ')&&!/bound/.test(l)){const m=l.match(/depth (\d+).*? multipv (\d+) score (cp|mate) (-?\d+).*? pv (\S+)/);
-   if(m){const d=+m[1],k=+m[2],v=+m[4],cp=m[3]==='cp'?v:(v>0?99999-v:-99999-v);if(!L[k]||d>=L[k].d)L[k]={d,cp,uci:m[5].slice(0,4)}}}
+   if(m){const d=+m[1],k=+m[2],v=+m[4],cp=m[3]==='cp'?v:(v>0?99999-v:-99999-v);if(!L[k]||d>=L[k].d)L[k]={d,cp,mt:m[3]==='mate'?v:0,uci:m[5].slice(0,4)}}}
   else if(l.startsWith('bestmove'))res(Object.values(L).sort((a,b)=>b.cp-a.cp))};
  w.postMessage('ucinewgame');w.postMessage('position fen '+fen);w.postMessage('go movetime '+ms)})}
-async function sfBrilliant(fen,ms){
+async function sfBrilliant(fen,ms){sfMate=0;
  const w=await sfReady;if(!w)return undefined;
  sfBusy=true;let lines;try{lines=await sfLines(w,fen,ms)}finally{sfBusy=false}
  if(!lines.length)return 0;
+ {const t0=lines[0];if(t0.mt>0&&t0.mt<=5){local.load(fen);const mv=local.legal().find(m=>local.name(m&127)+local.name(m>>7&127)===t0.uci);if(mv){sfMate=mv|t0.mt<<24;return 0}}}
  local.load(fen);if(local.inCheck())return 0;
  const nm=m=>local.name(m&127)+local.name(m>>7&127),sacs=new Set(local.sacs().map(nm));
  const tw=winp(lines[0].cp),cands=lines.filter(l=>tw-winp(l.cp)<=2&&winp(l.cp)>=48&&sacs.has(l.uci));
@@ -202,7 +218,7 @@ function draw(){
  const key=G.fen();
  if(last&&key!==seen){const a=els[from],z=els[to],v=z.firstChild;if(v&&v.animate){v.style.zIndex=2;v.animate([{transform:`translate(${a.offsetLeft-z.offsetLeft}px,${a.offsetTop-z.offsetTop}px)`},{transform:'none'}],{duration:230,easing:'ease-out'})}}
  seen=key;
- let h='';const mv=editing?0:(hint||mateMv),col=hint?'#1e90ff':'#e5322d';
+ let h='';const mv=editing?0:(hint||mateMv),col=hint?'#1e90ff':mateN>1?'#9b59b6':'#e5322d';
  if(mv){const xy=s=>{const x=(s&7)+.5,y=(s>>4)+.5;return flip?[8-x,8-y]:[x,y]},[a,b]=xy(mv&127),[c,e]=xy(mv>>7&127),t=Math.atan2(e-b,c-a),m=c-.45*Math.cos(t),n=e-.45*Math.sin(t),u=.28*Math.sin(t),v=-.28*Math.cos(t);
   h=`<g opacity=".85" fill="${col}"><path stroke="${col}" stroke-width=".2" d="M${a} ${b}L${m} ${n}"/><polygon points="${c},${e} ${m+u},${n+v} ${m-u},${n-v}"/></g>`}
  $('arrow').innerHTML=h}
@@ -218,11 +234,15 @@ function next(hit){
  if(!two&&G.turn()!==me){busy=true;say(pre+'الكمبيوتر يفكر...');
   Promise.all([ask({fen:G.fen(),type:'move',time:800}),wait(450)]).then(([m])=>{if(t!==token||!m)return;push(m);draw();next()});return}
  const mm=G.legal().find(m=>{G.make(m);const x=!G.legal().length&&G.inCheck();G.undo();return x});
- if(mm){mateMv=mm;draw();say(pre+side()+'☠️ اكو كش مات! اتبع السهم الأحمر');return}
- say(pre+side()+'دا أدوّر على بريلينت...');
- ask({fen:G.fen(),type:'brilliant',time:2500}).then(m=>{if(t!==token)return;hint=m;draw();say(pre+side()+(m?'💎 اكو بريلينت! اتبع السهم الأزرك':'ماكو بريلينت هسه، العب حركتك'))})}
+ if(mm){mateN=1;mateMv=mm;draw();say(pre+side()+'☠️ اكو كش مات! اتبع السهم الأحمر');return}
+ say(pre+side()+'دا أدوّر على كش مات وبريلينت...');
+ const showMate=r=>{mateMv=r&0xFFFFFF;mateN=r>>24;draw();say(pre+side()+`🟣 كش مات مضمون بـ${mateN===2?'حركتين':mateN+' حركات'}! اتبع السهم البنفسجي`)};
+ ask({fen:G.fen(),type:'mate',time:1500}).then(r=>{if(t!==token)return;if(r){showMate(r);return}
+  return ask({fen:G.fen(),type:'brilliant',time:2500}).then(m=>{if(t!==token)return;
+   if(sfMate){showMate(sfMate);return}
+   hint=m;draw();if(m)snd('brilliant');say(pre+side()+(m?'💎 اكو بريلينت! اتبع السهم الأزرك':'ماكو بريلينت هسه، العب حركتك'))})})}
 function play(m){
- const hit=m===hint;sel=null;hint=0;mateMv=0;if(hit)snd('brilliant');
+ const hit=m===hint;sel=null;hint=0;mateMv=0;
  if(sol){if(m!==sol){hint=sol;draw();say('مو هاي. العب حركة السهم');return}sol=0}
  push(m);draw();next(hit)}
 function tap(s){
